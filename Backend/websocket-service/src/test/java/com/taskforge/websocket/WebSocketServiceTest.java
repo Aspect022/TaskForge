@@ -9,9 +9,11 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Type;
 import java.time.Duration;
+import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +72,28 @@ class WebSocketServiceTest {
 			return received.size() >= 2;
 		});
 		assertThat(received).allMatch(event -> event.contains("\"alice\""));
+	}
+
+	@Test
+	void deliversUpdatesInOrder() throws Exception {
+		StompSession session = connect("alice-token");
+		Queue<String> received = new ConcurrentLinkedQueue<>();
+		session.subscribe(StompSecurityInterceptor.JOB_UPDATES, collectInto(received));
+		await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(500)).until(() -> {
+			kafka.send("job.events", "alice", "{\"userId\":\"alice\",\"status\":\"QUEUED\"}");
+			return !received.isEmpty();
+		});
+
+		List<String> sent = IntStream.range(0, 900).mapToObj(i -> "{\"userId\":\"alice\",\"attempt\":" + i + "}").toList();
+		// Like real jobs: a few updates at once, then a pause. Idle threads then race to send them.
+		for (int i = 0; i < sent.size(); i++) {
+			kafka.send("job.events", "alice", sent.get(i));
+			if (i % 3 == 2) {
+				Thread.sleep(10);
+			}
+		}
+		await().atMost(Duration.ofSeconds(20)).until(() -> received.stream().filter(sent::contains).count() == sent.size());
+		assertThat(received.stream().filter(sent::contains)).containsExactlyElementsOf(sent);
 	}
 
 	@Test

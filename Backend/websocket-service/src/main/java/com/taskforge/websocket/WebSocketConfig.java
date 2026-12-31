@@ -37,6 +37,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		heartbeats.setThreadNamePrefix("ws-heartbeat-");
 		heartbeats.setDaemon(true);
 		heartbeats.initialize();
+		// Without this, "processing" can overtake "completed" on its way to the browser.
+		registry.setPreservePublishOrder(true);
 		registry.enableSimpleBroker("/queue").setTaskScheduler(heartbeats).setHeartbeatValue(new long[] {10_000, 10_000});
 	}
 
