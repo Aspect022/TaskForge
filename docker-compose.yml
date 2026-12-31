@@ -15,6 +15,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       JOB_SERVICE_URL: http://job-service:8082
       WEBSOCKET_SERVICE_URL: http://websocket-service:8084
+      WEBSOCKET_ALLOWED_ORIGINS: ${WEBSOCKET_ALLOWED_ORIGINS:-http://localhost:3000}
       REDIS_HOST: redis
     depends_on:
       auth-service:
