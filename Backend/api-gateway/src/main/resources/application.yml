@@ -25,6 +25,9 @@ spring:
     gateway:
       server:
         webflux:
+          # The gateway refuses other origins itself, before the WebSocket service sees the request.
+          websocket:
+            allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:3000}
           routes:
             # Sign-in attempts are limited per IP address: bursts of 20, then 1 per second.
             - id: auth

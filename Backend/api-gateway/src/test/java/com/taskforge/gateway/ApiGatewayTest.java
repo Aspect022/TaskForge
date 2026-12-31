@@ -18,6 +18,8 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
@@ -31,10 +33,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.cloud.gateway.filter.ratelimit.RateLimiter;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
 import reactor.core.publisher.Mono;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "management.server.port=0")
@@ -69,10 +73,16 @@ class ApiGatewayTest {
 			exchange.sendResponseHeaders(200, -1);
 			exchange.close();
 		});
+		backend.createContext("/ws", exchange -> {
+			received.set(exchange.getRequestHeaders());
+			exchange.sendResponseHeaders(400, -1);
+			exchange.close();
+		});
 		backend.start();
 		String url = "http://localhost:" + backend.getAddress().getPort();
 		registry.add("AUTH_SERVICE_URL", () -> url);
 		registry.add("JOB_SERVICE_URL", () -> url);
+		registry.add("WEBSOCKET_SERVICE_URL", () -> url);
 	}
 
 	@AfterAll
@@ -128,6 +138,22 @@ class ApiGatewayTest {
 		client.post().uri("/api/v1/jobs").headers(headers -> headers.setBearerAuth(token("u", "id-4", 60)))
 				.exchange().expectStatus().isEqualTo(429);
 		assertThat(received.get()).isNull();
+	}
+
+	@Test
+	void onlyLetsTheWebsiteOpenWebSockets() {
+		openWebSocket("https://evil.example");
+		assertThat(received.get()).isNull();
+		openWebSocket("http://localhost:3000");
+		assertThat(received.get()).isNotNull();
+	}
+
+	/** The backend refuses the upgrade, so the connection always closes. What matters is whether the request got there. */
+	private void openWebSocket(String origin) {
+		HttpHeaders headers = new HttpHeaders();
+		headers.setOrigin(origin);
+		new ReactorNettyWebSocketClient().execute(URI.create("ws://localhost:" + port + "/ws"), headers, session -> session.receive().then())
+				.onErrorComplete().block(Duration.ofSeconds(10));
 	}
 
 	private void allowRequests(boolean allowed) {
