@@ -115,7 +115,10 @@ function Jobs({ onSignOut }: { onSignOut: () => void }) {
     let current = true;
     void guard(async () => {
       const next = await api.get(selected);
-      if (current) setDetail(next);
+      if (!current) return;
+      setDetail(next);
+      // Covers an update that arrived before the job was in the list.
+      setJobs((list) => list?.map((job) => (job.jobId === selected ? { ...job, status: next.status } : job)) ?? null);
     });
     return () => { current = false; };
   }, [selected, selectedStatus, guard]);
