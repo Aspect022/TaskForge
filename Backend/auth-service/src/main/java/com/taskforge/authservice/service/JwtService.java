@@ -19,21 +19,22 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
 
-	private static final String KEY_ID = "taskforge-auth-dev";
-
 	private final JwtProperties properties;
 	private final KeyPairProvider keyPairProvider;
+	private final String keyId;
 
 	public JwtService(JwtProperties properties, KeyPairProvider keyPairProvider) {
 		this.properties = properties;
 		this.keyPairProvider = keyPairProvider;
+		// Derived from the key, so other services fetch the new key instead of using a cached old one.
+		this.keyId = UUID.nameUUIDFromBytes(keyPairProvider.publicKey().getEncoded()).toString();
 	}
 
 	public String issueAccessToken(User user) {
 		Instant now = Instant.now();
 		Instant expiresAt = now.plus(properties.accessTokenTtl());
 		return Jwts.builder()
-				.header().keyId(KEY_ID).and()
+				.header().keyId(keyId).and()
 				.subject(user.getId().toString())
 				.claim("email", user.getEmail())
 				.claim("role", user.getRole().name())
@@ -71,7 +72,7 @@ public class JwtService {
 		return Map.of(
 				"kty", "RSA",
 				"use", "sig",
-				"kid", KEY_ID,
+				"kid", keyId,
 				"alg", "RS256",
 				"n", base64UrlUnsigned(key.getModulus()),
 				"e", base64UrlUnsigned(key.getPublicExponent()));

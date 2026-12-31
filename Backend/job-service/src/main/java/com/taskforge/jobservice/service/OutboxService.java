@@ -5,6 +5,7 @@ import com.taskforge.jobservice.domain.OutboxEvent;
 import com.taskforge.jobservice.dto.JobSubmittedEvent;
 import com.taskforge.jobservice.repository.OutboxEventRepository;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -36,6 +37,14 @@ public class OutboxService {
 				Instant.now(),
 				correlationId);
 		outboxEventRepository.save(new OutboxEvent("Job", job.getId(), "JOB_SUBMITTED", writeEvent(event)));
+	}
+
+	/** Tells live subscribers about a cancellation. Workers notice it through the job's status. */
+	public void writeJobCancelled(Job job) {
+		String event = objectMapper.writeValueAsString(Map.of(
+				"jobId", job.getId(), "userId", job.getUserId(), "status", "CANCELLED",
+				"attempt", job.getAttemptCount(), "timestamp", Instant.now().toString()));
+		outboxEventRepository.save(new OutboxEvent("Job", job.getId(), "JOB_CANCELLED", event));
 	}
 
 	private JsonNode readPayload(Job job) {

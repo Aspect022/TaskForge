@@ -1,115 +1,131 @@
 # TaskForge
 
-TaskForge is a distributed job processing platform built with Java 21 and Spring Boot. It is designed to show production-style backend patterns: authentication, durable job submission, job state management, transactional outbox, Kafka-based async processing, Redis-backed token/rate state, and observability.
+[![CI](https://github.com/Aspect022/TaskForge/actions/workflows/ci.yml/badge.svg)](https://github.com/Aspect022/TaskForge/actions/workflows/ci.yml)
 
-The full product direction is captured in [TaskForge_PRD.md](TaskForge_PRD.md). The repository is being built incrementally, with the currently implemented backend services listed below.
+A distributed job processing platform in Java 21 and Spring Boot 4. Clients submit slow work over REST, workers run it in the background through Kafka, and results come back live over WebSocket.
 
-## Current Status
+## How it works
 
-Implemented:
-
-- `auth-service`: user registration, login, refresh-token rotation, logout, RS256 JWTs, JWKS endpoint, PostgreSQL/Flyway persistence, Redis token state.
-- `job-service`: job submission, list/detail/cancel APIs, state machine, PostgreSQL/Flyway persistence, transactional outbox rows for `JOB_SUBMITTED`.
-
-Not implemented yet:
-
-- Outbox publisher to Kafka.
-- Worker service.
-- API gateway.
-- WebSocket service.
-- Docker Compose infrastructure.
-- Observability stack.
-
-## Architecture
-
-```text
-Client
-  |
-  | REST
-  v
-API Gateway                 [planned]
-  |
-  +--> Auth Service         [implemented]
-  |
-  +--> Job Service          [implemented]
-          |
-          +--> PostgreSQL
-          +--> Outbox table
-                  |
-                  v
-               Kafka        [planned publisher]
-                  |
-                  v
-            Worker Service  [planned]
+```mermaid
+flowchart LR
+    Client -->|REST| Gateway[API Gateway]
+    Client <-->|WebSocket| Gateway
+    Gateway --> Auth[Auth Service]
+    Gateway --> Jobs[Job Service]
+    Gateway <--> WS[WebSocket Service]
+    Auth --> PG[(PostgreSQL)]
+    Auth --> Redis[(Redis)]
+    Gateway --> Redis
+    Jobs -->|job + outbox row, one transaction| PG
+    Jobs -->|outbox publisher| Kafka{{Kafka}}
+    Kafka -->|high / normal / low| Worker[Worker Service]
+    Worker --> PG
+    Worker -->|status events| Kafka
+    Kafka --> WS
 ```
 
-## Repository Layout
+1. The gateway checks the JWT, applies rate limits and tells the services who the user is.
+2. The job service saves the job and an outbox row in the same transaction, so an accepted job is never lost.
+3. The outbox publisher sends it to the Kafka topic for its priority.
+4. A worker claims the job, runs it and stores the result.
+5. Every status change is pushed to the job's owner.
 
-```text
-TaskForge/
-  Backend/
-    auth-service/
-    job-service/
-  TaskForge_PRD.md
-  README.md
+## What happens when things go wrong
+
+| Problem | Behaviour |
+|---|---|
+| Kafka is down | Jobs wait in the outbox and are published when it returns |
+| The same message arrives twice | Only the first can claim the job |
+| A job fails | Retried up to 3 times, waiting 5 s, 10 s, then 20 s |
+| Retries run out, or the payload is invalid | Marked `FAILED` and sent to `job.dlq` |
+| A job hangs | Stopped after 5 minutes, then retried |
+| A worker crashes mid-job | Another worker picks the job up once its timeout has passed |
+| The user cancels a running job | The worker notices within a second and stops it |
+
+A job can run more than once if a worker dies after doing the work but before saving the result.
+
+## Run it
+
+You need Docker.
+
+```bash
+git clone https://github.com/Aspect022/TaskForge.git
+cd TaskForge
+docker compose up -d --build --wait
+bash scripts/smoke-test.sh   # needs curl and jq
 ```
 
-## Technology Stack
+| What | Where |
+|---|---|
+| API | http://localhost:8080 |
+| Emails sent by jobs (Mailpit) | http://localhost:8025 |
+| Metrics (Prometheus) | http://localhost:9090 |
 
-- Java 21
-- Spring Boot 4.0.6
-- Spring Web MVC
-- Spring Security
-- Spring Data JPA
-- PostgreSQL
-- Redis
-- Flyway
-- Apache Kafka
-- JUnit 6 / Mockito / H2 for tests
+The compose file is for local development. Set your own passwords and signing keys before you host it anywhere.
 
-## Running Tests
+## Try the API
 
-The generated Maven wrapper may not work on every Windows shell. If it fails, use an installed Maven binary or a cached Maven distribution.
+```bash
+API=http://localhost:8080/api/v1
 
-From `Backend/auth-service`:
+curl -X POST $API/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"me@example.com","password":"a-long-password"}'
 
-```powershell
-mvn test
+TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"me@example.com","password":"a-long-password"}' | jq -r .accessToken)
+
+curl -X POST $API/jobs -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jobType":"DATA_EXPORT","priority":"HIGH","payload":{"rows":[{"city":"Pune","orders":3}]}}'
+
+curl $API/jobs -H "Authorization: Bearer $TOKEN"
 ```
 
-From `Backend/job-service`:
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/v1/auth/register`, `/login`, `/refresh`, `/logout` | Accounts and tokens |
+| `POST` | `/api/v1/jobs` | Submit a job |
+| `GET` | `/api/v1/jobs` | List your jobs, with `status`, `jobType`, `priority`, `after` and `limit` filters |
+| `GET` | `/api/v1/jobs/{id}` | Job details and result |
+| `DELETE` | `/api/v1/jobs/{id}` | Cancel a job |
 
-```powershell
-mvn test
-```
+For live updates, open a STOMP connection to `ws://localhost:8080/ws`, send `Authorization: Bearer <token>` in the `CONNECT` frame and subscribe to `/user/queue/jobs`.
 
-Current verified results:
+## Job types
 
-- `auth-service`: 18 tests passing.
-- `job-service`: 13 tests passing.
+| Type | Payload | Result |
+|---|---|---|
+| `DATA_EXPORT` | `{"rows": [{...}]}` | CSV |
+| `REPORT_GENERATION` | `{"title": "...", "rows": [{...}]}` | Markdown summary of the numeric columns |
+| `EMAIL_DISPATCH` | `{"to": "...", "subject": "...", "body": "..."}` | Sends the email |
+| `WEBHOOK_CALL` | `{"url": "...", "body": {...}}` | POSTs to hosts listed in `WEBHOOK_ALLOWED_HOSTS` |
 
-## Service Ports
+`IMAGE_PROCESSING` and `CUSTOM_SCRIPT` are accepted by the API but have no executor yet, so they fail with a clear message. To add a type, implement [`JobExecutor`](Backend/worker-service/src/main/java/com/taskforge/workerservice/executor/JobExecutor.java).
 
-| Service | Port | Status |
+## Services
+
+| Service | Port | Responsibility |
 |---|---:|---|
-| Auth Service | 8081 | Implemented |
-| Job Service | 8082 | Implemented |
-| Worker Service | 8083 | Planned |
-| WebSocket Service | 8084 | Planned |
-| API Gateway | 8080 | Planned |
+| `api-gateway` | 8080 | JWT checks, logout enforcement, rate limits, routing |
+| `auth-service` | 8081 | Accounts, RS256 tokens, refresh rotation, JWKS |
+| `job-service` | 8082 | Job API, state machine, outbox publisher |
+| `worker-service` | 8083 | Runs jobs, retries, dead letters, crash recovery |
+| `websocket-service` | 8084 | Live status updates |
 
-## Development Notes
+Only the gateway is reachable from outside. The job service trusts the gateway's `X-User-Id` header, so never expose it directly.
 
-- Services are currently independent Spring Boot projects under `Backend/`.
-- `job-service` trusts `X-User-Id` as a gateway-provided user context header until the API gateway is implemented.
-- JSON job payloads are accepted and returned as JSON, but persisted as serialized JSON text in the first pass.
-- Kafka dependencies exist in `job-service`, but publishing is intentionally deferred until the async processing phase.
+## Tests
 
-## Next Milestone
+Each service has its own suite and needs no running infrastructure (Kafka is embedded, H2 stands in for PostgreSQL):
 
-The next PRD-aligned milestone is the async processing foundation:
+```bash
+cd Backend/worker-service
+./mvnw test
+```
 
-1. Add local Docker Compose for PostgreSQL, Redis, and Kafka.
-2. Implement an outbox publisher in `job-service`.
-3. Generate and implement `worker-service`.
-4. Process `DATA_EXPORT` and `EMAIL_DISPATCH` jobs end to end.
+CI also builds the whole stack with Docker Compose and runs real jobs through it with [`scripts/smoke-test.sh`](scripts/smoke-test.sh).
+
+The original design is in [TaskForge_PRD.md](TaskForge_PRD.md). Grafana dashboards, distributed tracing and an admin API are still on that list.
+
+## License
+
+[MIT](LICENSE)

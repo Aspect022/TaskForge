@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, auth-service, job-service, worker-service, websocket-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Test
+        working-directory: Backend/${{ matrix.service }}
+        env:
+          LOGGING_LEVEL_ROOT: WARN
+        run: sh mvnw -B test
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Run real jobs through it
+        run: bash scripts/smoke-test.sh
+      - name: Show logs
+        if: failure()
+        run: docker compose logs --tail 150

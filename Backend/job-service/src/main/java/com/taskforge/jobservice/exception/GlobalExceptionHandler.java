@@ -2,6 +2,7 @@ package com.taskforge.jobservice.exception;
 
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -20,6 +21,11 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(InvalidJobTransitionException.class)
 	ProblemDetail handleInvalidTransition(InvalidJobTransitionException ex) {
 		return problem(HttpStatus.CONFLICT, "Invalid job transition", ex.getMessage());
+	}
+
+	@ExceptionHandler(OptimisticLockingFailureException.class)
+	ProblemDetail handleConcurrentUpdate(OptimisticLockingFailureException ex) {
+		return problem(HttpStatus.CONFLICT, "Job changed", "The job was updated by a worker at the same time. Reload it and try again.");
 	}
 
 	@ExceptionHandler(PayloadTooLargeException.class)
