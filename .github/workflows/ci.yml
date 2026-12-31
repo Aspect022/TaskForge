@@ -28,6 +28,22 @@ jobs:
           LOGGING_LEVEL_ROOT: WARN
         run: sh mvnw -B test
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   smoke:
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +52,12 @@ jobs:
         run: docker compose up -d --build --wait --wait-timeout 300
       - name: Run real jobs through it
         run: bash scripts/smoke-test.sh
+      - name: Use the website against it
+        working-directory: Frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - name: Show logs
         if: failure()
         run: docker compose logs --tail 150

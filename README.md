@@ -4,6 +4,10 @@
 
 A distributed job processing platform in Java 21 and Spring Boot 4. Clients submit slow work over REST, workers run it in the background through Kafka, and results come back live over WebSocket.
 
+![Jobs moving through the gateway, outbox, Kafka and workers](docs/images/how-it-works.png)
+
+The website in [`Frontend`](Frontend) has two parts: a diagram you can break to see how jobs recover, and a console to submit, follow and cancel jobs.
+
 ## How it works
 
 ```mermaid
@@ -57,11 +61,22 @@ bash scripts/smoke-test.sh   # needs curl and jq
 
 | What | Where |
 |---|---|
+| Website | http://localhost:3000 |
 | API | http://localhost:8080 |
 | Emails sent by jobs (Mailpit) | http://localhost:8025 |
 | Metrics (Prometheus) | http://localhost:9090 |
 
 The compose file is for local development. Set your own passwords and signing keys before you host it anywhere.
+
+## Try the website without a backend
+
+```bash
+cd Frontend
+npm install
+npm run dev
+```
+
+This runs in demo mode: a simulation in the browser follows the backend's rules with shorter waits. To host it on Vercel, import the repo and set the root directory to `Frontend`. The compose setup builds it in live mode, where the console uses the real API.
 
 ## Try the API
 
@@ -122,7 +137,9 @@ cd Backend/worker-service
 ./mvnw test
 ```
 
-CI also builds the whole stack with Docker Compose and runs real jobs through it with [`scripts/smoke-test.sh`](scripts/smoke-test.sh).
+The website has its own: `cd Frontend && npm test`.
+
+CI also builds the whole stack with Docker Compose, runs real jobs through it with [`scripts/smoke-test.sh`](scripts/smoke-test.sh), then signs up and runs a job in the website.
 
 The original design is in [TaskForge_PRD.md](TaskForge_PRD.md). Grafana dashboards, distributed tracing and an admin API are still on that list.
 
