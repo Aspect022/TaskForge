@@ -60,4 +60,7 @@ jobs:
           npm run test:e2e
       - name: Show logs
         if: failure()
-        run: docker compose logs --tail 150
+        run: |
+          docker compose kill -s QUIT worker-service job-service || true   # prints what every thread is doing
+          sleep 3
+          docker compose logs --tail 400
