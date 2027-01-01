@@ -4,6 +4,8 @@
 
 A distributed job processing platform in Java 21 and Spring Boot 4. Clients submit slow work over REST, workers run it in the background through Kafka, and results come back live over WebSocket.
 
+[![Watch the demo](docs/cover.webp)](https://github.com/Aspect022/TaskForge/releases/tag/demo-video)
+
 ![Jobs moving through the gateway, outbox, Kafka and workers](docs/images/how-it-works.png)
 
 The website in [`Frontend`](Frontend) has two parts: a diagram you can break to see how jobs recover, and a console to submit, follow and cancel jobs.
