@@ -105,6 +105,7 @@ public class JobService {
 		stateMachine.assertTransition(job.getStatus(), JobStatus.CANCELLED);
 		job.setStatus(JobStatus.CANCELLED);
 		job.setCompletedAt(Instant.now());
+		outboxService.writeJobCancelled(job);
 	}
 
 	private Job findOwnedJob(UUID jobId, UUID userId) {

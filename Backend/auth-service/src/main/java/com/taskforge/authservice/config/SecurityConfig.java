@@ -20,7 +20,7 @@ public class SecurityConfig {
 				.csrf(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
-						.requestMatchers("/api/v1/auth/**", "/.well-known/jwks.json", "/actuator/health/**").permitAll()
+						.requestMatchers("/api/v1/auth/**", "/.well-known/jwks.json", "/actuator/health/**", "/actuator/prometheus").permitAll()
 						.anyRequest().authenticated())
 				.build();
 	}

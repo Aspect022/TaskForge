@@ -1,0 +1,71 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+# Metrics and health stay on their own port, so they are not reachable through the public one.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8090}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+taskforge:
+  jwks-uri: ${AUTH_SERVICE_URL:http://localhost:8081}/.well-known/jwks.json
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # The gateway refuses other origins itself, before the WebSocket service sees the request.
+          websocket:
+            allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:3000}
+          routes:
+            # Sign-in attempts are limited per IP address: bursts of 20, then 1 per second.
+            - id: auth
+              uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 20
+            # 10 submissions a minute per user: each one costs 6 tokens and 1 token returns per second.
+            - id: job-submit
+              uri: ${JOB_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/jobs
+                - Method=POST
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@userKeyResolver}"
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 6
+            # Everything else is 60 requests a minute per user.
+            - id: jobs
+              uri: ${JOB_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/jobs,/api/v1/jobs/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@userKeyResolver}"
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 60
+            # The WebSocket service checks the token itself, in the STOMP CONNECT frame.
+            - id: websocket
+              uri: ${WEBSOCKET_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/ws

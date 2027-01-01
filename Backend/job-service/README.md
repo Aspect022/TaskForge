@@ -8,8 +8,8 @@ Spring Boot 4 job management service for TaskForge.
 - List jobs with filters.
 - Retrieve full job detail.
 - Cancel jobs when the state machine allows it.
-- Persist job state and result placeholders.
-- Write transactional outbox events for future Kafka publishing.
+- Persist job state and results.
+- Write outbox events in the same transaction and publish them to Kafka.
 
 ## Endpoints
 
@@ -29,8 +29,7 @@ All endpoints expect a gateway-provided `X-User-Id` header.
   "jobType": "DATA_EXPORT",
   "priority": "HIGH",
   "payload": {
-    "rows": 10000,
-    "format": "csv"
+    "rows": [{ "city": "Pune", "orders": 3 }]
   }
 }
 ```
@@ -93,7 +92,7 @@ Flyway creates:
 - `job_results`
 - `outbox`
 
-Job submission currently writes a `JOB_SUBMITTED` outbox row in the same transaction as the job update.
+Job submission writes a `JOB_SUBMITTED` outbox row in the same transaction as the job. `OutboxPublisher` sends rows to `job.high`, `job.normal` or `job.low` and marks them published once Kafka has acknowledged them. Several instances can run at once.
 
 ## Tests
 
@@ -101,11 +100,7 @@ Job submission currently writes a `JOB_SUBMITTED` outbox row in the same transac
 mvn test
 ```
 
-Verified result: 13 passing tests.
-
 ## Current Limitations
 
-- Outbox rows are not published to Kafka yet.
-- Worker processing is not implemented yet.
-- The service trusts `X-User-Id` until the API Gateway is implemented.
-- JSON payloads are accepted and returned as JSON, but persisted as serialized JSON text in this first pass.
+- The service trusts `X-User-Id`, so it must only be reachable through the API gateway.
+- JSON payloads are stored as serialized JSON text.

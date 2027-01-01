@@ -40,6 +40,10 @@ public class OutboxEvent {
 	@Column(name = "published_at")
 	private Instant publishedAt;
 
+	/** Earliest time this event may be published. Null means immediately. */
+	@Column(name = "available_at")
+	private Instant availableAt;
+
 	public OutboxEvent(String aggregateType, UUID aggregateId, String eventType, String payload) {
 		this.id = UUID.randomUUID();
 		this.aggregateType = aggregateType;

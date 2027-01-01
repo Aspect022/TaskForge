@@ -61,9 +61,7 @@ Flyway creates:
 mvn test
 ```
 
-Verified result: 18 passing tests.
-
 ## Current Limitations
 
 - OpenAPI UI is deferred until Spring Boot 4 compatibility in the Springdoc ecosystem is confirmed.
-- Docker Compose infrastructure is not committed yet.
+- With generated keys, tokens stop working when the service restarts.
